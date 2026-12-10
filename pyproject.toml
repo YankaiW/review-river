@@ -60,3 +60,4 @@ venv = ".venv"             # …so pyright sees your installed packages
 testpaths = ["tests"]                           # where pytest looks for tests
 asyncio_mode = "auto"                           # async def tests run without a decorator
 asyncio_default_fixture_loop_scope = "function" # silences a pytest-asyncio warning
+pythonpath = ["."]
