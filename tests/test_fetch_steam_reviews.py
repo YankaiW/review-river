@@ -15,23 +15,6 @@ def load(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES / name).read_text())
 
 
-def test_parse_page_returns_trimmed_records_and_cursor() -> None:
-    """One page maps to the seven stored fields and its cursor is passed through as is."""
-    records, cursor = parse_page(load("page_1.json"), app_id=553850)
-
-    assert cursor == "AoJw+abc/def=="
-    assert [r["review_id"] for r in records] == ["1000000003", "1000000002"]
-    assert records[0] == {
-        "review_id": "1000000003",
-        "app_id": 553850,
-        "created_at": 1796817600,
-        "voted_up": False,
-        "votes_up": 2,
-        "playtime_at_review": 610,
-        "text": "Crashes to desktop every time I open the shop.",
-    }
-
-
 def fake_get_page(pages: dict[str, str]) -> Callable[[str], dict[str, Any]]:
     """Serve fixture pages by cursor, like the API but without the network."""
 
@@ -46,34 +29,57 @@ def read_ids(path: Path) -> list[str]:
     return [json.loads(line)["review_id"] for line in path.read_text().splitlines()]
 
 
-def test_fetch_skips_a_review_repeated_across_pages(tmp_path: Path) -> None:
-    """A review on two pages is written once."""
-    get_page = fake_get_page(
-        {
-            "*": "page_1.json",
-            "AoJw+abc/def==": "page_2.json",
-            "AoJw+ghi/jkl==": "page_empty.json",
+class TestParsePage:
+    """Mapping of one GetAppReviews response to stored records."""
+
+    def test_returns_trimmed_records_and_cursor(self) -> None:
+        """One page maps to the seven stored fields and its cursor is passed through as is."""
+        records, cursor = parse_page(load("page_1.json"), app_id=553850)
+
+        assert cursor == "AoJw+abc/def=="
+        assert [r["review_id"] for r in records] == ["1000000003", "1000000002"]
+        assert records[0] == {
+            "review_id": "1000000003",
+            "app_id": 553850,
+            "created_at": 1796817600,
+            "voted_up": False,
+            "votes_up": 2,
+            "playtime_at_review": 610,
+            "text": "Crashes to desktop every time I open the shop.",
         }
-    )
-    out = tmp_path / "553850.jsonl"
-
-    written = fetch(get_page, app_id=553850, since=0, out_path=out)
-
-    assert written == 3
-    assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
 
 
-def test_fetch_stops_at_first_review_older_than_since(tmp_path: Path) -> None:
-    """Reviews before ``since`` are not written and no further page is requested."""
-    get_page = fake_get_page(
-        {
-            "*": "page_1.json",
-            "AoJw+abc/def==": "page_2.json",
-            "AoJw+ghi/jkl==": "page_3_older.json",
-        }
-    )
-    out = tmp_path / "553850.jsonl"
-    written = fetch(get_page, app_id=553850, since=1795996800, out_path=out)
+class TestFetch:
+    """Paging, dedupe and stop conditions of ``fetch``."""
 
-    assert written == 3
-    assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
+    def test_skips_a_review_repeated_across_pages(self, tmp_path: Path) -> None:
+        """A review on two pages is written once."""
+        get_page = fake_get_page(
+            {
+                "*": "page_1.json",
+                "AoJw+abc/def==": "page_2.json",
+                "AoJw+ghi/jkl==": "page_empty.json",
+            }
+        )
+        out = tmp_path / "553850.jsonl"
+
+        written = fetch(get_page, app_id=553850, since=0, out_path=out)
+
+        assert written == 3
+        assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
+
+    def test_stops_at_first_review_older_than_since(self, tmp_path: Path) -> None:
+        """Reviews before ``since`` are not written and no further page is requested."""
+        get_page = fake_get_page(
+            {
+                "*": "page_1.json",
+                "AoJw+abc/def==": "page_2.json",
+                "AoJw+ghi/jkl==": "page_3_older.json",
+            }
+        )
+        out = tmp_path / "553850.jsonl"
+
+        written = fetch(get_page, app_id=553850, since=1795996800, out_path=out)
+
+        assert written == 3
+        assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
