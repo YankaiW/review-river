@@ -1,10 +1,11 @@
 """Unit tests for ``scripts/fetch_steam_reviews.py``, run on synthetic fixtures."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from scripts.fetch_steam_reviews import parse_page
+from scripts.fetch_steam_reviews import fetch, parse_page
 
 FIXTURES = Path(__file__).parent / "fixtures" / "steam"
 
@@ -29,3 +30,50 @@ def test_parse_page_returns_trimmed_records_and_cursor() -> None:
         "playtime_at_review": 610,
         "text": "Crashes to desktop every time I open the shop.",
     }
+
+
+def fake_get_page(pages: dict[str, str]) -> Callable[[str], dict[str, Any]]:
+    """Serve fixture pages by cursor, like the API but without the network."""
+
+    def get_page(cursor: str) -> dict[str, Any]:
+        return load(pages[cursor])
+
+    return get_page
+
+
+def read_ids(path: Path) -> list[str]:
+    """Review ids in a JSONL file, in file order."""
+    return [json.loads(line)["review_id"] for line in path.read_text().splitlines()]
+
+
+def test_fetch_skips_a_review_repeated_across_pages(tmp_path: Path) -> None:
+    """A review on two pages is written once."""
+    get_page = fake_get_page(
+        {
+            "*": "page_1.json",
+            "AoJw+abc/def==": "page_2.json",
+            "AoJw+ghi/jkl==": "page_empty.json",
+        }
+    )
+    out = tmp_path / "553850.jsonl"
+
+    written = fetch(get_page, app_id=553850, since=0, out_path=out)
+
+    assert written == 3
+    assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
+
+
+def test_fetch_stops_at_first_review_older_than_since(tmp_path: Path) -> None:
+    """Reviews before ``since`` are not written and no further page is requested."""
+    get_page = fake_get_page(
+        {
+            "*": "page_1.json",
+            "AoJw+abc/def==": "page_2.json",
+            "AoJw+ghi/jkl==": "page_3_older.json",
+        }
+    )
+    out = tmp_path / "553850.jsonl"
+    written = fetch(get_page, app_id=553850, since=1795996800, out_path=out)
+
+    assert written == 3
+    assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]

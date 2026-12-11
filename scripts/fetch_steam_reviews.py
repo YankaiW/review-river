@@ -1,5 +1,6 @@
 """Fetch Steam reviews for one app into data/raw/<appid>.jsonl."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -78,4 +79,35 @@ def fetch(
     - the returned cursor equals the one just requested;
     - a review is older than ``since``.
     """
-    raise NotImplementedError
+    # load the seen ids from out_path
+    seen_ids: set[str] = set()
+    if out_path.exists():
+        seen_ids = {json.loads(line)["review_id"] for line in out_path.read_text().splitlines()}
+
+    cursor = "*"
+    written = 0
+
+    # open file once
+    with open(out_path, "a") as f:
+        while True:
+            response = get_page(cursor)
+            records, next_cursor = parse_page(body=response, app_id=app_id)
+            # stop when there is no review inside
+            if not records:
+                break
+
+            for record in records:
+                # stop when the review begins to be older than the `since`
+                if record["created_at"] < since:
+                    return written
+                if record["review_id"] not in seen_ids:
+                    seen_ids.add(record["review_id"])
+                    f.write(json.dumps(record) + "\n")
+
+                    written += 1
+            # stop when the next cursor is equal to the current one
+            if next_cursor == cursor:
+                break
+            cursor = next_cursor
+
+    return written
