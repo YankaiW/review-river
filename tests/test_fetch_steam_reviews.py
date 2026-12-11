@@ -83,3 +83,21 @@ class TestFetch:
 
         assert written == 3
         assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
+
+    def test_rerun_writes_nothing_new(self, tmp_path: Path) -> None:
+        """A second run over the same pages writes nothing new and leaves the file unchanged."""
+        get_page = fake_get_page(
+            {
+                "*": "page_1.json",
+                "AoJw+abc/def==": "page_2.json",
+                "AoJw+ghi/jkl==": "page_3_older.json",
+            }
+        )
+        out = tmp_path / "553850.jsonl"
+
+        written_1 = fetch(get_page, app_id=553850, since=1795996800, out_path=out)
+        written_2 = fetch(get_page, app_id=553850, since=1795996800, out_path=out)
+
+        assert written_1 == 3
+        assert written_2 == 0
+        assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
