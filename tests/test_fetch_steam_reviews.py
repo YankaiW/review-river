@@ -5,7 +5,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from scripts.fetch_steam_reviews import fetch, parse_page
+import httpx2
+import pytest
+
+from scripts.fetch_steam_reviews import fetch, make_get_page, parse_page
 
 FIXTURES = Path(__file__).parent / "fixtures" / "steam"
 
@@ -22,6 +25,16 @@ def fake_get_page(pages: dict[str, str]) -> Callable[[str], dict[str, Any]]:
         return load(pages[cursor])
 
     return get_page
+
+
+def mock_client(responses: list[httpx2.Response], requests: list[httpx2.Request]) -> httpx2.Client:
+    """Client that records each request and replies with the next queued response."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return responses.pop(0)
+
+    return httpx2.Client(transport=httpx2.MockTransport(handler))
 
 
 def read_ids(path: Path) -> list[str]:
@@ -101,3 +114,77 @@ class TestFetch:
         assert written_1 == 3
         assert written_2 == 0
         assert read_ids(out) == ["1000000003", "1000000002", "1000000001"]
+
+
+class TestGetPage:
+    """Request shape, rate limiting and retries of the HTTP ``get_page``."""
+
+    def test_sends_input_json_and_returns_body(self) -> None:
+        """The cursor arrives unchanged inside ``input_json`` and the body is returned."""
+        body = load("page_1.json")
+        requests: list[httpx2.Request] = []
+        client = mock_client([httpx2.Response(200, json=body)], requests)
+        get_page = make_get_page(client, app_id=553850, sleep=lambda _: None)
+
+        assert get_page("AoJw+abc/def==") == body
+        assert len(requests) == 1
+        assert json.loads(requests[0].url.params["input_json"]) == {
+            "appid": 553850,
+            "filter": 1,
+            "languages": ["english"],
+            "num_per_page": 100,
+            "purchase_type": 1,
+            "cursor": "AoJw+abc/def==",
+        }
+
+    def test_retries_after_429(self) -> None:
+        """A 429 is retried after a 1s wait and the next response's body is returned."""
+        body = load("page_1.json")
+        requests: list[httpx2.Request] = []
+        sleeps: list[float] = []
+        client = mock_client([httpx2.Response(429), httpx2.Response(200, json=body)], requests)
+        get_page = make_get_page(client, app_id=553850, sleep=sleeps.append)
+
+        assert get_page("*") == body
+        assert len(requests) == 2
+        assert sleeps == [1]
+
+    def test_does_not_retry_a_400(self) -> None:
+        """A client error raises at once, with no retry and no wait."""
+        requests: list[httpx2.Request] = []
+        sleeps: list[float] = []
+        client = mock_client([httpx2.Response(400)], requests)
+        get_page = make_get_page(client, app_id=553850, sleep=sleeps.append)
+
+        with pytest.raises(httpx2.HTTPStatusError):
+            get_page("*")
+        assert len(requests) == 1
+        assert sleeps == []
+
+    def test_gives_up_after_max_retries(self) -> None:
+        """A 503 on every try raises after ``max_retries`` waits of 1, 2, 4, 8s."""
+        requests: list[httpx2.Request] = []
+        sleeps: list[float] = []
+        client = mock_client([httpx2.Response(503)] * 5, requests)
+        get_page = make_get_page(client, app_id=553850, sleep=sleeps.append)
+
+        with pytest.raises(httpx2.HTTPStatusError):
+            get_page("*")
+        assert len(requests) == 5
+        assert sleeps == [1, 2, 4, 8]
+
+    def test_waits_min_interval_between_calls(self) -> None:
+        """Every call after the first waits ``min_interval`` before its request."""
+        body = load("page_1.json")
+        requests: list[httpx2.Request] = []
+        sleeps: list[float] = []
+        client = mock_client(
+            [httpx2.Response(200, json=body), httpx2.Response(200, json=body)], requests
+        )
+        get_page = make_get_page(client, app_id=553850, sleep=sleeps.append)
+
+        get_page("*")
+        get_page("AoJw+abc/def==")
+
+        assert len(requests) == 2
+        assert sleeps == [1.0]

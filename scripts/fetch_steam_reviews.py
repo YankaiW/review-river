@@ -1,11 +1,18 @@
 """Fetch Steam reviews for one app into data/raw/<appid>.jsonl."""
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx2
+
 Record = dict[str, Any]
+
+
+URL = "https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/"
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 def parse_page(body: dict[str, Any], app_id: int) -> tuple[list[Record], str]:
@@ -111,3 +118,69 @@ def fetch(
             cursor = next_cursor
 
     return written
+
+
+def make_get_page(
+    client: httpx2.Client,
+    app_id: int,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    min_interval: float = 1.0,
+    max_retries: int = 4,
+) -> Callable[[str], dict[str, Any]]:
+    """Build the ``get_page`` that ``fetch`` calls, backed by the GetAppReviews API.
+
+    Parameters
+    ----------
+    client : httpx2.Client
+        HTTP client; tests pass one with a ``MockTransport``.
+    app_id : int
+        Steam app id to request reviews for.
+    sleep : Callable[[float], None], optional
+        Waits the given number of seconds. Tests pass a recorder so they run
+        instantly. Default ``time.sleep``.
+    min_interval : float, optional
+        Seconds to wait before every request except the first. Default 1.0.
+    max_retries : int, optional
+        Retries after a 429 or 5xx response, with waits of 1, 2, 4, ... seconds.
+        Default 4.
+
+    Returns
+    -------
+    Callable[[str], dict[str, Any]]
+        Takes a cursor (``"*"`` for the first page) and returns the response body.
+
+    Notes
+    -----
+    English reviews only, newest first (``filter`` 1), 100 per page, all
+    purchase types. The payload goes in a single ``input_json`` query
+    parameter; passing it through ``params=`` lets httpx2 encode the cursor's
+    ``+``, ``/`` and ``=``. Any other non-2xx response raises
+    ``httpx2.HTTPStatusError`` at once, and so does the last failed retry.
+    """
+    first_call = True
+
+    def get_page(cursor: str) -> dict[str, Any]:
+        nonlocal first_call
+        if not first_call:
+            sleep(min_interval)
+        first_call = False
+        payload: dict[str, Any] = {
+            "appid": app_id,
+            "filter": 1,
+            "languages": ["english"],
+            "num_per_page": 100,
+            "purchase_type": 1,
+            "cursor": cursor,
+        }
+        for attempt in range(max_retries + 1):
+            response = client.get(URL, params={"input_json": json.dumps(payload)})
+            status = response.status_code
+            if status in RETRY_STATUSES and attempt < max_retries:
+                sleep(2**attempt)
+                continue
+            response.raise_for_status()
+            return response.json()
+        raise AssertionError("unreachable")
+
+    return get_page
