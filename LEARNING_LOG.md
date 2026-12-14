@@ -141,3 +141,16 @@ Session 4, the W2 debts, each test-first (a failing test before the fix), 82 tes
 - Config errors vs outages: chose per-request mapping over a startup `count_tokens` check. It also catches a key revoked while running and bad-parameter 400s, costs no extra call, and a provider outage at startup doesn't stop the service from starting. The length cap makes "a provider 400 = our bug" true.
 - `banned-api` on `"anthropic"` also catches `anthropic.types` and `import anthropic` (checked with ruff on stdin); the break-it (import re-added to `classifier.py`) failed `make check` as intended.
 - Reasons at DEBUG: service logs keep category and confidence without review text; error analysis gets reasons from the smoke and eval runs.
+
+## W4: Retrieval (in progress)
+
+Break-it, URL encoding: GetAppReviews page after a real cursor containing `+` (`AoJ4h8+osqIDfceGoQc=`), Helldivers 2, same payload both ways:
+
+| query built with | status | reviews | next cursor |
+|---|---|---|---|
+| `params={"input_json": ...}` | 200 | 100 | `AoJwtfOWsKIDcp/ooAc=` |
+| f-string `f"{URL}?input_json={...}"` | 200 | 0 | none |
+
+- `params=` sends the `+` as `%2B`. The f-string leaves it bare (it is legal in a URL), and Steam decodes a bare `+` in a query as a space, so it receives a cursor that doesn't exist and answers 200 with an empty page: no error, `raise_for_status()` passes.
+- `fetch` would read the empty page as the end and stop at the first cursor with a `+`, printing a plausible count. The fixture tests can't see it, since the fake `get_page` builds no URL.
+- What catches it is checking the output against a known fact: the oldest stored review (Nov 10 00:02 / 00:10) sits at the `--since` cutoff; a truncated run would end days later.
