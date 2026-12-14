@@ -1,8 +1,10 @@
 """Fetch Steam reviews for one app into data/raw/<appid>.jsonl."""
 
+import argparse
 import json
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -184,3 +186,51 @@ def make_get_page(
         raise AssertionError("unreachable")
 
     return get_page
+
+
+def since_timestamp(date: str) -> int:
+    """Convert a ``YYYY-MM-DD`` date to the unix timestamp of 00:00 UTC that day.
+
+    Parameters
+    ----------
+    date : str
+        ISO date, e.g. ``"2026-11-10"``.
+
+    Returns
+    -------
+    int
+        Seconds since the epoch, independent of the machine's timezone.
+    """
+    return int(datetime.fromisoformat(date).replace(tzinfo=UTC).timestamp())
+
+
+def main() -> None:
+    """Fetch one app's reviews since a date into a JSONL file and print the count."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("appid", type=int, help="Steam app id, e.g. 553850 (Helldivers 2)")
+    parser.add_argument(
+        "--since",
+        required=True,
+        metavar="YYYY-MM-DD",
+        help="fetch reviews created on or after this date (00:00 UTC)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="JSONL file to append to (default: data/raw/<appid>.jsonl)",
+    )
+    args = parser.parse_args()
+    out = args.out or Path("data/raw") / f"{args.appid}.jsonl"
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    with httpx2.Client(timeout=30) as client:
+        written = fetch(
+            make_get_page(client, args.appid), args.appid, since_timestamp(args.since), out
+        )
+        print(f"{written} new reviews -> {out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -8,7 +8,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from scripts.fetch_steam_reviews import fetch, make_get_page, parse_page
+from scripts.fetch_steam_reviews import fetch, make_get_page, parse_page, since_timestamp
 
 FIXTURES = Path(__file__).parent / "fixtures" / "steam"
 
@@ -188,3 +188,11 @@ class TestGetPage:
 
         assert len(requests) == 2
         assert sleeps == [1.0]
+
+
+class TestSinceTimestamp:
+    """Conversion of the ``--since`` date to a unix timestamp."""
+
+    def test_is_utc_midnight(self) -> None:
+        """A date means 00:00 UTC that day, whatever the machine's timezone."""
+        assert since_timestamp("2026-11-10") == 1794268800
