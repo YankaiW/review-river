@@ -1,0 +1,21 @@
+# Local Postgres with pgvector for retrieval (W4). Dev only: the password is
+# not a secret and the port is bound to localhost.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: review_river
+      POSTGRES_PASSWORD: review_river
+      POSTGRES_DB: review_river
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U review_river -d review_river"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
