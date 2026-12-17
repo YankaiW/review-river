@@ -64,4 +64,7 @@ testpaths = ["tests"]                           # where pytest looks for tests
 asyncio_mode = "auto"                           # async def tests run without a decorator
 asyncio_default_fixture_loop_scope = "function" # silences a pytest-asyncio warning
 pythonpath = ["."]
-markers = ["model: downloads an embedding model (skip with -m 'not model')"]
+markers = [
+    "model: downloads an embedding model (skip with -m 'not model')",
+    "db: needs Postgres from `make db-up` (skip with -m 'not db')",
+]
