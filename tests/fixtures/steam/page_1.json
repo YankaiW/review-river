@@ -1,0 +1,66 @@
+{
+  "response": {
+    "query_summary": {
+      "num_reviews": 2,
+      "review_score": 4,
+      "review_score_desc": "Mixed",
+      "total_positive": 100,
+      "total_negative": 90,
+      "total_reviews": 190
+    },
+    "reviews": [
+      {
+        "recommendationid": "1000000003",
+        "author": {
+          "steamid": "76561190000000000",
+          "num_reviews": 3,
+          "playtime_forever": 610,
+          "playtime_last_two_weeks": 0,
+          "playtime_at_review": 610,
+          "last_played": 1796817600
+        },
+        "language": "english",
+        "review": "Crashes to desktop every time I open the shop.",
+        "timestamp_created": 1796817600,
+        "timestamp_updated": 1796817600,
+        "voted_up": false,
+        "votes_up": 2,
+        "votes_funny": 0,
+        "weighted_vote_score": 0.52,
+        "comment_count": 0,
+        "steam_purchase": true,
+        "received_for_free": false,
+        "written_during_early_access": false,
+        "primarily_steam_deck": false,
+        "refunded": false
+      },
+      {
+        "recommendationid": "1000000002",
+        "author": {
+          "steamid": "76561190000000000",
+          "num_reviews": 3,
+          "playtime_forever": 4200,
+          "playtime_last_two_weeks": 0,
+          "playtime_at_review": 4200,
+          "last_played": 1796731200
+        },
+        "language": "english",
+        "review": "Great update, the new missions are fun.",
+        "timestamp_created": 1796731200,
+        "timestamp_updated": 1796731200,
+        "voted_up": true,
+        "votes_up": 2,
+        "votes_funny": 0,
+        "weighted_vote_score": 0.52,
+        "comment_count": 0,
+        "steam_purchase": true,
+        "received_for_free": false,
+        "written_during_early_access": false,
+        "primarily_steam_deck": false,
+        "refunded": false
+      }
+    ],
+    "cursor": "AoJw+abc/def==",
+    "total_matching": 4
+  }
+}

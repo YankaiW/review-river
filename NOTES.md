@@ -197,3 +197,59 @@
   * Both: counting questions ("how many mention crashes?") need classifier labels plus a database count, not the LLM.
 * What W5 can measure: recall@20 on labelled questions; a planted review at start, middle and end of the long prompt; whether cited reviews support the answer (LLM judge); whether new reviews are found.
 * Choose long context anyway when the corpus fits with margin and gets many questions within the cache TTL, when a question needs the whole corpus at once, or to prototype before building retrieval.
+
+## Week 4
+
+### 1. Reviews are ~80 tokens, so why is "no chunking" right here, and what does the embedding model do with a 2,000-word review?
+
+* Chunking could break the meaning inside the reviews, only ~80 tokens are short enough without any chunking.
+* Embedding model transform a 2000-word review into numerical vector, which can be used to compare with other embedded text.
+
+**Reference answer:**
+* No chunking: a review is one complaint, about 80 tokens, well under the embedding model's limit. It is also the unit `/ask` cites, so one review = one vector = one citation.
+* A 2,000-word review (~2,700 tokens) is cut silently at the model's max input length (512 tokens for `bge-small-en-v1.5`): the vector only reflects the first ~20%. No error is raised.
+* To confirm: the session 3 break-it (embed the full review vs its first ~400 words, compare cosine similarity).
+
+
+### 2. What does vector search find that keyword search misses, and the other way round? Why fuse the two by rank (RRF) rather than by score?
+
+* Vector search could find the meaning from the text even without some exact words.
+* Keyword search could give us high recall, which means more related text.
+* No idea
+
+**Reference answer:**
+* Vector search matches meaning: "game won't start" finds "stuck on the loading screen" with no shared words. It blurs exact strings: an error code like `0xC0000005` becomes a generic "crash".
+* Keyword search matches exact strings: error codes, product and feature names ("DLSS", "Steam Deck"). Its weakness is recall: it misses synonyms and paraphrases.
+* RRF fuses by rank because the scores are on different scales: cosine distance is 0–2, `ts_rank_cd` is unbounded and its spread changes per query, so adding them is meaningless. Ranks are comparable: `score = Σ 1/(60 + rank)` over both lists.
+* Postgres `ts_rank_cd` has term frequency and length normalisation but no IDF, so it is BM25-like, not BM25.
+
+
+### 3. What does an HNSW index trade away for speed, and does a 15K-row table need one at all?
+
+* I forgot about HNSW index
+
+**Reference answer:**
+* HNSW is a graph linking each vector to its near neighbours; a query walks the graph from an entry point and scores only the nodes it visits instead of every row.
+* It trades away recall (the walk can miss a true neighbour), plus build time (the graph is built up front and updated on every insert) and index size (a copy of every vector plus the links). `hnsw.ef_search` (default 40) tunes recall vs speed per query.
+* 15K rows: no. 15K × 384 floats ≈ 23 MB, a brute-force scan takes a few ms and is exact. An index pays off at millions of rows or high query rates.
+
+
+### 4. "Since the last patch" is a filter, not a similarity. How do filters combine with an ANN index, and how can a filtered query silently return fewer than k rows?
+
+* Filter would go into a WHERE and to filter less reviews
+* After the k rows, filter would select only the results under that condition.
+
+**Reference answer:**
+* Without an index, Postgres scans every row, applies the `WHERE` first and ranks only the matching rows: the result is exact.
+* With HNSW, the index search runs first and returns `ef_search` (40) candidates; `WHERE app_id = … AND created_at >= …` then drops the ones that don't match. If only 3 of the 40 are from that game and date, the query returns 3 rows instead of 20, with no error.
+* Fixes: iterative index scans (`SET hnsw.iterative_scan = relaxed_order`, pgvector 0.8+) keep walking until k rows match; a larger `ef_search`; or no ANN index at this size.
+* To confirm: the session 4 break-it.
+
+
+### 5. How does `/ask` make every claim checkable against a review, and what should it do when retrieval finds nothing relevant?
+
+**Reference answer:**
+* The retrieved reviews go in as `search_result` blocks with citations enabled, `source` = `review:<id>`. The API, not the model, attaches each citation: `source` points to a review that was sent and `cited_text` is copied from it, so checking a claim is a lookup, not trust.
+* Citations and structured outputs can't be combined (400), so `/ask` builds `{answer, citations, retrieved_ids}` in code from the text blocks.
+* Zero hits after the filters: return "no matching reviews" without calling the model: no cost, nothing to invent.
+* "Nothing relevant" is harder than zero hits: top-k always returns something unless the filter empties it. Detecting irrelevant hits needs a score threshold or a judge, measured in W5.

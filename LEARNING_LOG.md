@@ -141,3 +141,53 @@ Session 4, the W2 debts, each test-first (a failing test before the fix), 82 tes
 - Config errors vs outages: chose per-request mapping over a startup `count_tokens` check. It also catches a key revoked while running and bad-parameter 400s, costs no extra call, and a provider outage at startup doesn't stop the service from starting. The length cap makes "a provider 400 = our bug" true.
 - `banned-api` on `"anthropic"` also catches `anthropic.types` and `import anthropic` (checked with ruff on stdin); the break-it (import re-added to `classifier.py`) failed `make check` as intended.
 - Reasons at DEBUG: service logs keep category and confidence without review text; error analysis gets reasons from the smoke and eval runs.
+
+## W4: Retrieval (in progress)
+
+Break-it, URL encoding: GetAppReviews page after a real cursor containing `+` (`AoJ4h8+osqIDfceGoQc=`), Helldivers 2, same payload both ways:
+
+| query built with | status | reviews | next cursor |
+|---|---|---|---|
+| `params={"input_json": ...}` | 200 | 100 | `AoJwtfOWsKIDcp/ooAc=` |
+| f-string `f"{URL}?input_json={...}"` | 200 | 0 | none |
+
+- `params=` sends the `+` as `%2B`. The f-string leaves it bare (it is legal in a URL), and Steam decodes a bare `+` in a query as a space, so it receives a cursor that doesn't exist and answers 200 with an empty page: no error, `raise_for_status()` passes.
+- `fetch` would read the empty page as the end and stop at the first cursor with a `+`, printing a plausible count. The fixture tests can't see it, since the fake `get_page` builds no URL.
+- What catches it is checking the output against a known fact: the oldest stored review (Nov 10 00:02 / 00:10) sits at the `--since` cutoff; a truncated run would end days later.
+
+Sanity check, exact nearest neighbours (no HNSW yet): bge-small-en-v1.5 over 12,049 reviews, top 5 by cosine distance:
+
+| query | relevant | distance | notable |
+|---|---|---|---|
+| game crashes on startup | 5/5 | 0.13–0.20 | "The game won't launch..." at #4, no word shared with the query |
+| too expensive | 3/5 | 0.27–0.30 | "too much goon" at #1, ahead of every price review |
+
+- Dense wins on vocabulary: "won't launch", "ain't worth the money", "moneyhungry" all match without the query's words; a keyword search for them would miss.
+- Dense fails on surface form: in a 2-word query "too" is half the signal, so short "too X" reviews rank high. All five distances sit within 0.03, so order inside that band is close to noise.
+- Every hit is a short review (< 70 chars); detailed reviews rank below them.
+- For session 4: hybrid (keyword + vector, fused by rank) and retrieve wider than 5 before answering. These lists are the ground truth for the HNSW recall break-it.
+
+Break-it, bge-small truncation: longest review (Helldivers 2, 8,000 chars, 1,185 words), cosine of the full-review vector vs the vector of its first `k` words:
+
+| first k words | tokens | cosine vs full |
+|---|---|---|
+| 50 | 65 | 0.8535 |
+| 100 | 123 | 0.8846 |
+| 200 | 231 | 0.9589 |
+| 300 | 355 | 0.9818 |
+| 400 | 482 | 0.9994 |
+| 450 | 512 | 1.0000 |
+| 1,185 (all) | 512 | 1.0000 |
+
+Last 300 words vs full: 0.8697.
+
+| game | reviews > 512 tokens | share of all tokens dropped |
+|---|---|---|
+| Helldivers 2 | 210 (2.7%) | 11.1% |
+| Rivals | 18 (0.4%) | 5.6% |
+
+- The tokenizer cuts at 512 tokens (~435 words here) with no warning: words 436–1,185 never reach the model, so the full-review vector is the vector of its head.
+- A high cosine is not shared content: 50 words already score 0.85, and the unseen tail 0.87. A complaint that only appears in the tail cannot pull the review up for a query about it.
+- Few reviews, much text: 2.7% of Helldivers 2 reviews hold 11% of its tokens, and they are the detailed ones `/ask` should cite.
+- Padding is to the longest text in each batch, so one long review makes its whole batch slower (part of why Helldivers 2 indexed at half Rivals' rate).
+- Decision: no chunking yet. Hybrid search covers the tail through `tsv`, which has no token limit. Session 4 evals get one query answered only in the tail of a long review; if hybrid misses it, chunk.

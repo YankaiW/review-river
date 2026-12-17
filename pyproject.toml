@@ -10,7 +10,10 @@ requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.3.0",
     "fastapi>=0.144.0",
+    "fastembed>=0.10.0",
     "httpx2>=2.13.1",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.0",
     "uvicorn>=0.54.0",
 ]
@@ -60,3 +63,8 @@ venv = ".venv"             # …so pyright sees your installed packages
 testpaths = ["tests"]                           # where pytest looks for tests
 asyncio_mode = "auto"                           # async def tests run without a decorator
 asyncio_default_fixture_loop_scope = "function" # silences a pytest-asyncio warning
+pythonpath = ["."]
+markers = [
+    "model: downloads an embedding model (skip with -m 'not model')",
+    "db: needs Postgres from `make db-up` (skip with -m 'not db')",
+]

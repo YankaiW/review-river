@@ -1,0 +1,36 @@
+{
+  "response": {
+    "query_summary": {
+      "num_reviews": 1
+    },
+    "reviews": [
+      {
+        "recommendationid": "1000000000",
+        "author": {
+          "steamid": "76561190000000000",
+          "num_reviews": 3,
+          "playtime_forever": 30,
+          "playtime_last_two_weeks": 0,
+          "playtime_at_review": 30,
+          "last_played": 1795176000
+        },
+        "language": "english",
+        "review": "Servers down all weekend.",
+        "timestamp_created": 1795176000,
+        "timestamp_updated": 1795176000,
+        "voted_up": false,
+        "votes_up": 2,
+        "votes_funny": 0,
+        "weighted_vote_score": 0.52,
+        "comment_count": 0,
+        "steam_purchase": true,
+        "received_for_free": false,
+        "written_during_early_access": false,
+        "primarily_steam_deck": false,
+        "refunded": false
+      }
+    ],
+    "cursor": "AoJw+mno/pqr==",
+    "total_matching": 4
+  }
+}

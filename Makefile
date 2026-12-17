@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format lint typecheck test check run smoke clean docker-build docker-run
+.PHONY: help install format lint typecheck test check run smoke clean docker-build docker-run db-up db-down db-reset db-shell db-schema
 
 help:  ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -39,3 +39,18 @@ docker-build:  ## Build the Docker image
 
 docker-run:  ## Run the image on http://127.0.0.1:8000
 	docker run --rm -p 8000:8000 review-river
+
+db-up:  ## Start Postgres + pgvector (docker compose) and wait until it is ready
+	docker compose up -d --wait db
+
+db-down:  ## Stop Postgres, keep the data volume
+	docker compose down
+
+db-reset:  ## Stop Postgres and delete its data volume
+	docker compose down -v
+
+db-schema:  ## Apply db/schema.sql (idempotent: IF NOT EXISTS everywhere)
+	docker compose exec -T db psql -U review_river -d review_river -v ON_ERROR_STOP=1 < db/schema.sql
+
+db-shell:  ## Open psql in the database container
+	docker compose exec db psql -U review_river -d review_river
