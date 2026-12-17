@@ -8,6 +8,27 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # Same image as docker-compose.yml; the `db` test fixture creates the
+      # extension and applies db/schema.sql itself, so no schema step here.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: review_river
+          POSTGRES_PASSWORD: review_river
+          POSTGRES_DB: review_river
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U review_river -d review_river"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      REVIEW_RIVER_DATABASE_URL: postgresql://review_river:review_river@localhost:5432/review_river
+      # `db` tests run against the service above; `model` tests would download
+      # bge-small from Hugging Face on every run, so they stay local.
+      PYTEST_ADDOPTS: -m "not model"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
