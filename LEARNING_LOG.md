@@ -166,3 +166,28 @@ Sanity check, exact nearest neighbours (no HNSW yet): bge-small-en-v1.5 over 12,
 - Dense fails on surface form: in a 2-word query "too" is half the signal, so short "too X" reviews rank high. All five distances sit within 0.03, so order inside that band is close to noise.
 - Every hit is a short review (< 70 chars); detailed reviews rank below them.
 - For session 4: hybrid (keyword + vector, fused by rank) and retrieve wider than 5 before answering. These lists are the ground truth for the HNSW recall break-it.
+
+Break-it, bge-small truncation: longest review (Helldivers 2, 8,000 chars, 1,185 words), cosine of the full-review vector vs the vector of its first `k` words:
+
+| first k words | tokens | cosine vs full |
+|---|---|---|
+| 50 | 65 | 0.8535 |
+| 100 | 123 | 0.8846 |
+| 200 | 231 | 0.9589 |
+| 300 | 355 | 0.9818 |
+| 400 | 482 | 0.9994 |
+| 450 | 512 | 1.0000 |
+| 1,185 (all) | 512 | 1.0000 |
+
+Last 300 words vs full: 0.8697.
+
+| game | reviews > 512 tokens | share of all tokens dropped |
+|---|---|---|
+| Helldivers 2 | 210 (2.7%) | 11.1% |
+| Rivals | 18 (0.4%) | 5.6% |
+
+- The tokenizer cuts at 512 tokens (~435 words here) with no warning: words 436–1,185 never reach the model, so the full-review vector is the vector of its head.
+- A high cosine is not shared content: 50 words already score 0.85, and the unseen tail 0.87. A complaint that only appears in the tail cannot pull the review up for a query about it.
+- Few reviews, much text: 2.7% of Helldivers 2 reviews hold 11% of its tokens, and they are the detailed ones `/ask` should cite.
+- Padding is to the longest text in each batch, so one long review makes its whole batch slower (part of why Helldivers 2 indexed at half Rivals' rate).
+- Decision: no chunking yet. Hybrid search covers the tail through `tsv`, which has no token limit. Session 4 evals get one query answered only in the tail of a long review; if hybrid misses it, chunk.
