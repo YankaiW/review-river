@@ -35,6 +35,9 @@ class Settings(BaseSettings):
         Anthropic API key, hidden in ``repr``; read it with
         ``get_secret_value()``. Required when ``classifier_backend`` is
         ``"llm"``. Env: ``REVIEW_RIVER_ANTHROPIC_API_KEY``.
+    database_url : str
+        Postgres connection string for the pgvector store. Env:
+        ``REVIEW_RIVER_DATABASE_URL``.
 
     Raises
     ------
@@ -53,6 +56,7 @@ class Settings(BaseSettings):
     llm_timeout_s: float = Field(gt=0, default=10.0)
     llm_max_retries: int = Field(ge=0, default=2)
     anthropic_api_key: SecretStr | None = None
+    database_url: str = "postgresql://review_river:review_river@localhost:5432/review_river"
 
     @model_validator(mode="after")
     def _require_key_for_llm(self) -> Self:

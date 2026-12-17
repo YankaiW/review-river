@@ -1,6 +1,9 @@
 """Embed fetched Steam reviews and store them in Postgres for search."""
 
+import argparse
+import asyncio
 import json
+import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
@@ -9,8 +12,10 @@ from typing import Any
 
 import psycopg
 from pgvector import Vector
+from pgvector.psycopg import register_vector_async
 
-from review_river.embedder import Embedder
+from review_river.config import Settings
+from review_river.embedder import Embedder, FastEmbedEmbedder
 
 Conn = psycopg.AsyncConnection[tuple[Any, ...]]
 
@@ -136,3 +141,43 @@ async def index_reviews(
         await conn.commit()
 
     return written
+
+
+async def run(paths: Sequence[Path], batch_size: int) -> None:
+    """Index each JSONL file into Postgres and print rows written and rows/s.
+
+    Parameters
+    ----------
+    paths : Sequence[Path]
+        Fetcher JSONL files, indexed in order over one connection.
+    batch_size : int
+        Reviews embedded, inserted and committed together.
+    """
+    settings = Settings()
+    embedder = FastEmbedEmbedder()
+    async with await psycopg.AsyncConnection.connect(settings.database_url) as conn:
+        await register_vector_async(conn)
+
+        for path in paths:
+            records = read_reviews(path)
+            t0 = time.perf_counter()
+            n = await index_reviews(conn, records, embedder, batch_size)
+            dt = time.perf_counter() - t0
+            print(f"{path.name}: {n} new of {len(records)} in {dt:.1f}s ({n / dt:.0f} rows/s)")
+
+
+def main() -> None:
+    """Parse the command line and run the indexer."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "paths", type=Path, nargs="+", help="fetcher JSONL files, e.g. data/raw/*.jsonl"
+    )
+    parser.add_argument(
+        "--batch-size", type=int, default=256, help="reviews embedded and committed together"
+    )
+    args = parser.parse_args()
+    asyncio.run(run(args.paths, args.batch_size))
+
+
+if __name__ == "__main__":
+    main()

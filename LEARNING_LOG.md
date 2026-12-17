@@ -154,3 +154,15 @@ Break-it, URL encoding: GetAppReviews page after a real cursor containing `+` (`
 - `params=` sends the `+` as `%2B`. The f-string leaves it bare (it is legal in a URL), and Steam decodes a bare `+` in a query as a space, so it receives a cursor that doesn't exist and answers 200 with an empty page: no error, `raise_for_status()` passes.
 - `fetch` would read the empty page as the end and stop at the first cursor with a `+`, printing a plausible count. The fixture tests can't see it, since the fake `get_page` builds no URL.
 - What catches it is checking the output against a known fact: the oldest stored review (Nov 10 00:02 / 00:10) sits at the `--since` cutoff; a truncated run would end days later.
+
+Sanity check, exact nearest neighbours (no HNSW yet): bge-small-en-v1.5 over 12,049 reviews, top 5 by cosine distance:
+
+| query | relevant | distance | notable |
+|---|---|---|---|
+| game crashes on startup | 5/5 | 0.13–0.20 | "The game won't launch..." at #4, no word shared with the query |
+| too expensive | 3/5 | 0.27–0.30 | "too much goon" at #1, ahead of every price review |
+
+- Dense wins on vocabulary: "won't launch", "ain't worth the money", "moneyhungry" all match without the query's words; a keyword search for them would miss.
+- Dense fails on surface form: in a 2-word query "too" is half the signal, so short "too X" reviews rank high. All five distances sit within 0.03, so order inside that band is close to noise.
+- Every hit is a short review (< 70 chars); detailed reviews rank below them.
+- For session 4: hybrid (keyword + vector, fused by rank) and retrieve wider than 5 before answering. These lists are the ground truth for the HNSW recall break-it.
